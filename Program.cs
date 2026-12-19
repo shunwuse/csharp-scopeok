@@ -63,4 +63,6 @@ project.MapPost("/preview", (Guid id, HttpRequest req, Choice input) =>
     store.Access(id, req, "customer", p => p.Preview(input)));
 project.MapPost("/confirm", (Guid id, HttpRequest req, Choice input) =>
     store.Access(id, req, "customer", p => p.Confirm(input), true));
+project.MapPost("/return", (Guid id, HttpRequest req, ReturnRequest input) =>
+    store.Access(id, req, "customer", p => p.Return(input), true));
 app.Run();

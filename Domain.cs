@@ -16,6 +16,7 @@ public static class Guard
 public record Info(string Message);
 public record ItemInput(string Label, string Kind, int FeeTwd);
 public record Publish(int BaseVersion, ItemInput[] Items, bool Reviewed);
+public record ReturnRequest(int Version, string Reason);
 public record Choice(int Version, Guid[] SelectedIds);
 public record Line(Guid Id, string Label, string Kind, int FeeTwd);
 public record Quote(string[] Included, string[] Excluded, int FeeTwd, int RoundsUsed, int RoundsAfter, bool CanConfirm);
@@ -25,7 +26,8 @@ public record Project(Guid Id, int RemainingRounds, Sheet? Current)
 {
     public Project Issue(Publish request)
     {
-        Guard.Require(Current is null && request.BaseVersion == 0, "ALREADY_ISSUED", 409);
+        Guard.Require(request.BaseVersion == (Current?.Version ?? 0), "STALE_VERSION", 409);
+        Guard.Require(Current?.Record is null, "ALREADY_DECIDED", 409);
         Guard.Require(request.Reviewed, "REVIEW_REQUIRED");
         Guard.Require(request.Items is { Length: >= 1 and <= 10 }, "INVALID_ITEMS");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -48,6 +50,14 @@ public record Project(Guid Id, int RemainingRounds, Sheet? Current)
         if (Current is null || version != Current.Version) throw new Rejection("STALE_VERSION", 409);
         return Current;
     }
+    public Project Return(ReturnRequest request)
+    {
+        var sheet = Check(request.Version);
+        Guard.Require(sheet.Status == "pending", "ALREADY_DECIDED", 409);
+        var reason = request.Reason?.Trim().ReplaceLineEndings(" ");
+        Guard.Require(Guard.ValidText(reason, 200), "INVALID_REASON");
+        return this with { Current = sheet with { Status = "returned", Reason = reason } };
+    }
     public Quote Preview(Choice request)
     {
         var sheet = Check(request.Version);
@@ -68,6 +78,11 @@ public record Project(Guid Id, int RemainingRounds, Sheet? Current)
         var sheet = Check(request.Version);
         Guard.Require(request.SelectedIds is { Length: <= 10 }, "INVALID_SELECTION");
         var ids = request.SelectedIds.Order().ToArray();
+        if (sheet.Record is not null)
+        {
+            Guard.Require(ids.SequenceEqual(sheet.Record.SelectedIds), "ALREADY_DECIDED", 409);
+            return this;
+        }
         var quote = Preview(request);
         Guard.Require(quote.CanConfirm, "EMPTY_SELECTION");
         var receipt = new Confirmation(ids, quote, DateTimeOffset.UtcNow);

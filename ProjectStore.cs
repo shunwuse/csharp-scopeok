@@ -17,6 +17,10 @@ public sealed class ProjectStore
             CREATE TABLE IF NOT EXISTS Projects(
               Id TEXT PRIMARY KEY, Designer TEXT NOT NULL, Customer TEXT NOT NULL, Data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS PreviousSheets(
+              ProjectId TEXT NOT NULL REFERENCES Projects(Id), Version INTEGER NOT NULL,
+              Data TEXT NOT NULL, PRIMARY KEY(ProjectId,Version)
+            );
             """;
         cmd.ExecuteNonQuery();
     }
@@ -64,6 +68,14 @@ public sealed class ProjectStore
         if (changed)
         {
             var after = (Project)result;
+            if (before.Current is Sheet prev && prev.Version != after.Current?.Version)
+            {
+                if (prev.Status == "pending") prev = prev with { Status = "superseded" };
+                cmd.CommandText = "INSERT INTO PreviousSheets(ProjectId,Version,Data) VALUES ($id,$v,$old)";
+                cmd.Parameters.AddWithValue("$v", prev.Version);
+                cmd.Parameters.AddWithValue("$old", JsonSerializer.Serialize(prev));
+                cmd.ExecuteNonQuery();
+            }
             cmd.CommandText = "UPDATE Projects SET Data=$data WHERE Id=$id";
             cmd.Parameters.AddWithValue("$data", JsonSerializer.Serialize(after));
             cmd.ExecuteNonQuery();
