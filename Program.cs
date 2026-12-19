@@ -1,5 +1,63 @@
+using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Data.Sqlite;
+
 var builder = WebApplication.CreateBuilder(args);
+builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 16384);
+builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow);
+builder.Services.Configure<Microsoft.AspNetCore.Routing.RouteHandlerOptions>(options => options.ThrowOnBadRequest = true);
+builder.Services.AddRateLimiter(o =>
+{
+    o.RejectionStatusCode = 429;
+    o.AddFixedWindowLimiter("api", lim => { lim.PermitLimit = 240; lim.Window = TimeSpan.FromMinutes(1); });
+});
+builder.Logging.ClearProviders();
+builder.Logging.AddSimpleConsole();
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Error);
 var app = builder.Build();
 var store = new ProjectStore(Environment.GetEnvironmentVariable("SCOPEOK_DB") ?? "data/scopeok.sqlite");
-app.MapGet("/", () => Results.Ok(new { service = "ScopeOK" }));
+app.Use(async (ctx, next) =>
+{
+    var h = ctx.Response.Headers;
+    h.CacheControl = "no-store";
+    h["Referrer-Policy"] = "no-referrer";
+    h["X-Content-Type-Options"] = "nosniff";
+    h["Content-Security-Policy"] = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+    if (ctx.Request.Host.Host is not ("127.0.0.1" or "localhost" or "[::1]"))
+    {
+        ctx.Response.StatusCode = 400; return;
+    }
+    if (ctx.Request.Method == "POST" && !ctx.Request.HasJsonContentType())
+    {
+        ctx.Response.StatusCode = 415; return;
+    }
+    try { await next(); }
+    catch (Exception ex) when (!ctx.Response.HasStarted)
+    {
+        var (status, code) = ex switch
+        {
+            Rejection e => (e.Status, e.Message),
+            BadHttpRequestException b => (b.StatusCode, "INVALID_BODY"),
+            SqliteException s when s.SqliteErrorCode is 5 or 6 => (503, "BUSY"),
+            _ => (500, "INTERNAL_ERROR")
+        };
+        if (status == 500) app.Logger.LogError("Request failed ({Type})", ex.GetType().Name);
+        ctx.Response.StatusCode = status;
+        await ctx.Response.WriteAsJsonAsync(new { code });
+    }
+});
+app.UseRouting();
+app.UseRateLimiter();
+var api = app.MapGroup("/api/projects").RequireRateLimiting("api");
+api.MapPost("", () => Results.Json(store.Create(), statusCode: 201));
+var project = api.MapGroup("/{id:guid}");
+project.MapGet("", (Guid id, HttpRequest req) => store.Access(id, req, p => p));
+project.MapPost("/sheets", (Guid id, HttpRequest req, Publish input) =>
+    store.Access(id, req, p => p.Issue(input), true));
+project.MapPost("/preview", (Guid id, HttpRequest req, Choice input) =>
+    store.Access(id, req, p => p.Preview(input)));
+project.MapPost("/confirm", (Guid id, HttpRequest req, Choice input) =>
+    store.Access(id, req, p => p.Confirm(input), true));
 app.Run();
