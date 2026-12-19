@@ -4,7 +4,7 @@
 
 ## 在本機執行
 
-需要 .NET 10 SDK。第一次還原套件需連線至 NuGet，運作時不需模型金鑰、LINE 帳號或外部服務。於含 ScopeOK.csproj 的目錄執行以下指令。
+需要 .NET 10 SDK。第一次還原套件需連線至 NuGet，運作時不需模型金鑰、LINE 帳號或外部服務。於含 `csharp-scopeok.csproj` 的 `csharp-scopeok/` 目錄執行以下指令。
 
 ```sh
 dotnet restore --locked-mode
