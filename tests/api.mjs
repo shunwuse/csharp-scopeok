@@ -5,6 +5,7 @@ async function call(path, key, data, expected) {
   if (key) headers.Authorization = "Bearer " + key;
   const r = await fetch(root + path, {
     headers,
+    redirect: "error",
     method: data ? "POST" : "GET",
     body: JSON.stringify(data),
   });
@@ -23,7 +24,7 @@ async function start() {
   } = await call("", null, {}, 201);
   const act = (key) => (path, data, status) =>
     call("/" + project.id + path, key, data, status);
-  return { d: act(designer), c: act(customer), act };
+  return { d: act(designer), c: act(customer), act, designer, customer };
 }
 const lines = [
   { label: "更正公休日", kind: "fix", feeTwd: 0 },
@@ -68,6 +69,11 @@ await act(null)("", undefined, 401);
 await act("a".repeat(64))("", undefined, 404);
 const v1 = (await d("/sheets", form, 201)).json.current;
 const outsider = await start();
+for (const key of [outsider.designer, outsider.customer]) {
+  const denied = await act(key)("", undefined, 404);
+  assert.equal(denied.json.code, "NOT_FOUND");
+}
+console.log("PASS unrelated project credentials denied for both roles");
 await c(
   "/preview",
   {
@@ -81,7 +87,8 @@ await c(
 const a = { version: 1, selectedIds: [v1.items[1].id] };
 await d("/preview", a, 403);
 await d("/confirm", a, 403);
-await c("/confirm", { ...a, feeTwd: 1 }, 400);
+const forged = await c("/confirm", { ...a, feeTwd: 1 }, 400);
+assert.equal(forged.json.code, "INVALID_BODY");
 await c("/preview", { ...a, selectedIds: [v1.items[0].id] }, 400);
 await c(
   "/confirm",
@@ -92,7 +99,8 @@ await c("/return", { version: 1, reason: "請調整金額" }, 200);
 await c("/confirm", a, 409);
 await d("/sheets", form, 409);
 const v2 = (await d("/sheets", { ...form, baseVersion: 1 }, 201)).json.current;
-await c("/confirm", a, 409);
+const stale = await c("/confirm", a, 409);
+assert.equal(stale.json.code, "STALE_VERSION");
 await c("/preview", { ...a, version: 2 }, 400);
 assert.equal((await c("", undefined, 200)).json.remainingRounds, 1);
 console.log(
