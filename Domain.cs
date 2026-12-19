@@ -13,6 +13,7 @@ public static class Guard
     public static bool ValidText(string? s, int limit) =>
         !string.IsNullOrWhiteSpace(s) && s.Length <= limit && !s.Any(char.IsControl);
 }
+public record Info(string Message);
 public record ItemInput(string Label, string Kind, int FeeTwd);
 public record Publish(int BaseVersion, ItemInput[] Items, bool Reviewed);
 public record Choice(int Version, Guid[] SelectedIds);

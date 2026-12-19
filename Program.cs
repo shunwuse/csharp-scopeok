@@ -18,6 +18,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Warning);
 builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Error);
 var app = builder.Build();
 var store = new ProjectStore(Environment.GetEnvironmentVariable("SCOPEOK_DB") ?? "data/scopeok.sqlite");
+var model = new Suggestions();
 app.Use(async (ctx, next) =>
 {
     var h = ctx.Response.Headers;
@@ -54,6 +55,8 @@ var api = app.MapGroup("/api/projects").RequireRateLimiting("api");
 api.MapPost("", () => Results.Json(store.Create(), statusCode: 201));
 var project = api.MapGroup("/{id:guid}");
 project.MapGet("", (Guid id, HttpRequest req) => store.Access(id, req, null, p => p));
+project.MapPost("/suggest", (Guid id, HttpRequest req, Info input) =>
+    store.Access(id, req, "designer", p => model.Analyze(input.Message)));
 project.MapPost("/sheets", (Guid id, HttpRequest req, Publish input) =>
     store.Access(id, req, "designer", p => p.Issue(input), true));
 project.MapPost("/preview", (Guid id, HttpRequest req, Choice input) =>
