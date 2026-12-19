@@ -49,6 +49,8 @@ app.Use(async (ctx, next) =>
         await ctx.Response.WriteAsJsonAsync(new { code });
     }
 });
+app.UseDefaultFiles();
+app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();
 var api = app.MapGroup("/api/projects").RequireRateLimiting("api");

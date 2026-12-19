@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ScopeOK · 改稿確認單</title>
+  <link rel="stylesheet" href="/style.css" />
+  <header>
+    <nav class="wrap">
+      <div class="brand" lang="en">
+        <span class="mark"
+          ><svg
+            viewBox="0 0 26 26"
+            width="24"
+            fill="none"
+            stroke="white"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          >
+            <path d="m4 12 6 6L22 6M4 6h7M15 20h7" /></svg></span
+        >ScopeOK
+      </div>
+      <div class="actions">
+        <div class="switch" role="group" aria-label="展示模式切換">
+          <button id="designer">設計師</button
+          ><button id="customer">客戶</button>
+        </div>
+        <button id="reset">新範例</button>
+      </div>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div id="alert" class="info notice" role="alert" hidden></div>
+    <div class="hero">
+      <div>
+        <div class="eyebrow">青果設計　／　改稿確認單</div>
+        <h1>日和食堂・春季菜單</h1>
+        <p id="sub"></p>
+      </div>
+      <span class="state" id="state"></span>
+    </div>
+    <div class="layout">
+      <section class="sheet">
+        <div class="intro">
+          <svg class="art" viewBox="0 0 98 88" aria-hidden="true">
+            <g transform="translate(5 8) rotate(-9 40 40)">
+              <rect width="55" height="70" rx="3" fill="#345a45" />
+              <path d="M8 10h34M8 17h22" stroke="#c1d4ac" stroke-width="2" />
+            </g>
+            <g transform="translate(30 4) rotate(7 28 37)">
+              <rect
+                width="57"
+                height="76"
+                rx="3"
+                fill="#fff8df"
+                stroke="#cbbd8c"
+              />
+              <text
+                x="28.5"
+                y="15"
+                font-size="10"
+                font-family="Georgia"
+                font-weight="bold"
+                text-anchor="middle"
+                fill="#8f381a"
+              >
+                MENU
+              </text>
+              <circle
+                cx="28.5"
+                cy="37"
+                r="16"
+                fill="#fffdf6"
+                stroke="#587b60"
+              />
+              <circle cx="28.5" cy="37" r="12" fill="#f7daa1" />
+              <path
+                d="M20 32q7-9 15 0q-6 8-15 0m2 8q7-9 15 0q-6 8-15 0"
+                fill="#d5663e"
+              />
+              <path
+                d="M16 42q-1-8 6-6-1 6-6 6m16-6q4-8 9-5-2 6-9 5"
+                fill="#447753"
+              />
+              <path
+                d="M9 60h38M9 65h22m7 0h9"
+                stroke="#a09371"
+                stroke-width="2"
+              />
+            </g>
+          </svg>
+          <div>
+            <h2 id="title"></h2>
+            <p id="hint"></p>
+          </div>
+        </div>
+        <div id="content"></div>
+      </section>
+      <aside id="aside"></aside>
+    </div>
+  </main>
+  <footer>
+    ScopeOK 本機展示　·　僅使用虛構資料　·　不會自動傳送訊息或收款
+  </footer>
+
+  <div id="mobile" hidden>
+    <b id="quick"></b><button class="primary" id="jump">核對明細 ↓</button>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialogTitle">
+    <h2 id="dialogTitle"></h2>
+    <p id="description"></p>
+    <textarea
+      id="comment"
+      maxlength="200"
+      placeholder="例如：限動版已經包含在原報價裡，可以再核對嗎？"
+      aria-label="需要討論的內容"
+      hidden
+    ></textarea
+    ><button class="primary" id="proceed"></button
+    ><button class="link" id="cancel">返回</button>
+  </dialog>
+  <script src="/app.js"></script>
+</html>
