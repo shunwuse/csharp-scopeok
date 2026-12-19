@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+const root = "http://127.0.0.1:5179/api/projects";
+async function call(path, key, data, expected) {
+  const headers = { "Content-Type": "application/json" };
+  if (key) headers.Authorization = "Bearer " + key;
+  const r = await fetch(root + path, {
+    headers,
+    method: data ? "POST" : "GET",
+    body: JSON.stringify(data),
+  });
+  const json = await r.json();
+  if (expected)
+    assert.equal(
+      r.status,
+      expected,
+      path + " " + (json.code ?? "unexpected response"),
+    );
+  return { json, status: r.status };
+}
+async function start() {
+  const {
+    json: { project, designer, customer },
+  } = await call("", null, {}, 201);
+  const act = (key) => (path, data, status) =>
+    call("/" + project.id + path, key, data, status);
+  return { d: act(designer), c: act(customer), act };
+}
+const lines = [
+  { label: "更正公休日", kind: "fix", feeTwd: 0 },
+  { label: "放大招牌菜", kind: "round", feeTwd: 0 },
+  { label: "底色改米白", kind: "round", feeTwd: 0 },
+  { label: "IG 限動", kind: "extra", feeTwd: 800 },
+];
+const form = { baseVersion: 0, items: lines, reviewed: true };
+const { d, c, act } = await start();
+const message =
+  "不好意思，上次說週二公休，你還寫週一。招牌菜幫我放大，底色改米白，順便再出一張 IG 限動版。";
+const hints = (await d("/suggest", { message }, 200)).json;
+assert.deepEqual(
+  hints.map((x) => x.kind),
+  ["fix", "round", "round", "extra"],
+);
+assert(hints.every((x) => x.source && x.feeTwd === undefined));
+assert.equal(hints[0].label, "公休日更正為週二");
+const other = await d(
+  "/suggest",
+  { message: "幫我把圖片放大、背景換成米白色，順便做一張 IG 限動版。" },
+  200,
+);
+assert.deepEqual(
+  other.json.map((x) => x.kind),
+  ["round", "round", "extra"],
+);
+assert.equal(
+  (await d("/suggest", { message: "限動版先不要做" }, 200)).json[0].kind,
+  "review",
+);
+assert.equal(
+  (await d("/suggest", { message: "這個想一下" }, 200)).json[0].kind,
+  "review",
+);
+await d("/suggest", { message: "a".repeat(1501) }, 400);
+await c("/suggest", { message }, 403);
+await d("/sheets", { ...form, reviewed: false }, 400);
+await d("/sheets", { ...form, items: [{ ...lines[3], feeTwd: -1 }] }, 400);
+await c("/sheets", form, 403);
+await act(null)("", undefined, 401);
+await act("a".repeat(64))("", undefined, 404);
+const v1 = (await d("/sheets", form, 201)).json.current;
+const outsider = await start();
+await c(
+  "/preview",
+  {
+    version: 1,
+    selectedIds: [
+      (await outsider.d("/sheets", form, 201)).json.current.items[1].id,
+    ],
+  },
+  400,
+);
+const a = { version: 1, selectedIds: [v1.items[1].id] };
+await d("/preview", a, 403);
+await d("/confirm", a, 403);
+await c("/confirm", { ...a, feeTwd: 1 }, 400);
+await c("/preview", { ...a, selectedIds: [v1.items[0].id] }, 400);
+await c(
+  "/confirm",
+  { ...a, selectedIds: [...a.selectedIds, ...a.selectedIds] },
+  400,
+);
+await c("/return", { version: 1, reason: "請調整金額" }, 200);
+await c("/confirm", a, 409);
+await d("/sheets", form, 409);
+const v2 = (await d("/sheets", { ...form, baseVersion: 1 }, 201)).json.current;
+await c("/confirm", a, 409);
+await c("/preview", { ...a, version: 2 }, 400);
+assert.equal((await c("", undefined, 200)).json.remainingRounds, 1);
+console.log(
+  "PASS suggestion, review, input validation, authorization, returned & stale versions",
+);
+for (let mask = 0; mask < 8; mask++) {
+  const p = await start(),
+    sheet = (await p.d("/sheets", form, 201)).json.current;
+  const ids = sheet.items
+    .slice(1)
+    .filter((_, i) => mask & (1 << i))
+    .map((x) => x.id);
+  const selection = { version: 1, selectedIds: ids };
+  const q = (await p.c("/preview", selection, 200)).json;
+  assert.equal(q.feeTwd, mask & 4 ? 800 : 0);
+  assert.equal(q.roundsAfter, mask & 3 ? 0 : 1);
+  assert.equal(q.included.length, ids.length + 1);
+  assert.equal(q.excluded.length, 3 - ids.length);
+  assert.equal((await p.c("", undefined, 200)).json.remainingRounds, 1);
+  const pair = await Promise.all([
+    p.c("/confirm", selection),
+    p.c("/confirm", { version: 1, selectedIds: ids.slice().reverse() }),
+  ]);
+  assert.deepEqual(pair.map((x) => x.status).sort(), [200, 201]);
+  assert.deepEqual(pair[0].json, pair[1].json);
+  assert.deepEqual(pair[0].json.current.record.quote, q);
+  await p.c(
+    "/confirm",
+    { version: 1, selectedIds: mask ? [] : [sheet.items[1].id] },
+    409,
+  );
+  await p.d("/sheets", { ...form, baseVersion: 1 }, 409);
+  assert.deepEqual((await p.d("", undefined, 200)).json, pair[0].json);
+}
+console.log(
+  "PASS 8/8 quotes, concurrent confirmations, replay, conflict and immutable records",
+);
+const body = { version: 2, selectedIds: [v2.items[3].id] };
+const race = await Promise.all([
+  c("/confirm", body),
+  d("/sheets", { ...form, baseVersion: 2 }),
+]);
+assert.deepEqual(race.map((x) => x.status).sort(), [201, 409]);
+console.log("PASS confirm vs. replace race");
