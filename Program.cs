@@ -53,11 +53,11 @@ app.UseRateLimiter();
 var api = app.MapGroup("/api/projects").RequireRateLimiting("api");
 api.MapPost("", () => Results.Json(store.Create(), statusCode: 201));
 var project = api.MapGroup("/{id:guid}");
-project.MapGet("", (Guid id, HttpRequest req) => store.Access(id, req, p => p));
+project.MapGet("", (Guid id, HttpRequest req) => store.Access(id, req, null, p => p));
 project.MapPost("/sheets", (Guid id, HttpRequest req, Publish input) =>
-    store.Access(id, req, p => p.Issue(input), true));
+    store.Access(id, req, "designer", p => p.Issue(input), true));
 project.MapPost("/preview", (Guid id, HttpRequest req, Choice input) =>
-    store.Access(id, req, p => p.Preview(input)));
+    store.Access(id, req, "customer", p => p.Preview(input)));
 project.MapPost("/confirm", (Guid id, HttpRequest req, Choice input) =>
-    store.Access(id, req, p => p.Confirm(input), true));
+    store.Access(id, req, "customer", p => p.Confirm(input), true));
 app.Run();

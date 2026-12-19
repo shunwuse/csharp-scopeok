@@ -38,7 +38,7 @@ public sealed class ProjectStore
         return new { project, designer, customer };
     }
 
-    public IResult Access(Guid id, HttpRequest req, Func<Project, object> action, bool write = false)
+    public IResult Access(Guid id, HttpRequest req, string? role, Func<Project, object> action, bool write = false)
     {
         var header = req.Headers.Authorization.ToString();
         Guard.Require(header.StartsWith("Bearer ", StringComparison.Ordinal) && header.Length == 71, "AUTH_REQUIRED", 401);
@@ -56,6 +56,7 @@ public sealed class ProjectStore
             if (!row.Read()) throw new Rejection("NOT_FOUND", 404);
             var actual = row.GetString(0) == digest ? "designer" : row.GetString(1) == digest ? "customer" : null;
             Guard.Require(actual != null, "NOT_FOUND", 404);
+            Guard.Require(role == null || role == actual, "FORBIDDEN", 403);
             before = JsonSerializer.Deserialize<Project>(row.GetString(2))!;
         }
         var result = action(before);
