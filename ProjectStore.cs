@@ -26,9 +26,10 @@ public sealed class ProjectStore
     }
     SqliteConnection Open() { var db = new SqliteConnection(connection); db.Open(); return db; }
     static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
-    public object Create()
+    public object Create(CreateProject input)
     {
-        var project = new Project(Guid.NewGuid(), 1, null);
+        Guard.Require(input.Rounds is >= 0 and <= 99, "INVALID_ROUNDS");
+        var project = new Project(Guid.NewGuid(), input.Rounds, null);
         string designer = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         string customer = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         using var db = Open();
@@ -42,7 +43,21 @@ public sealed class ProjectStore
         return new { project, designer, customer };
     }
 
-    public IResult Access(Guid id, HttpRequest req, string? role, Func<Project, object> action, bool write = false)
+    public IResult History(Guid id, HttpRequest req) =>
+        WithProject(id, req, null, (project, cmd) =>
+        {
+            var sheets = new List<Sheet>();
+            if (project.Current is Sheet current) sheets.Add(current);
+            cmd.CommandText = "SELECT Data FROM PreviousSheets WHERE ProjectId=$id ORDER BY Version DESC";
+            using var rows = cmd.ExecuteReader();
+            while (rows.Read()) sheets.Add(JsonSerializer.Deserialize<Sheet>(rows.GetString(0))!);
+            return sheets;
+        }, false);
+
+    public IResult Access(Guid id, HttpRequest req, string? role, Func<Project, object> action, bool write = false) =>
+        WithProject(id, req, role, (project, _) => action(project), write);
+
+    IResult WithProject(Guid id, HttpRequest req, string? role, Func<Project, SqliteCommand, object> action, bool write)
     {
         var header = req.Headers.Authorization.ToString();
         Guard.Require(header.StartsWith("Bearer ", StringComparison.Ordinal) && header.Length == 71, "AUTH_REQUIRED", 401);
@@ -63,7 +78,7 @@ public sealed class ProjectStore
             Guard.Require(role == null || role == actual, "FORBIDDEN", 403);
             before = JsonSerializer.Deserialize<Project>(row.GetString(2))!;
         }
-        var result = action(before);
+        var result = action(before, cmd);
         bool changed = write && !ReferenceEquals(before, result);
         if (changed)
         {

@@ -14,20 +14,32 @@ public static class Guard
         !string.IsNullOrWhiteSpace(s) && s.Length <= limit && !s.Any(char.IsControl);
 }
 public record Info(string Message);
+public record CreateProject(int Rounds = 1);
 public record ItemInput(string Label, string Kind, int FeeTwd);
-public record Publish(int BaseVersion, ItemInput[] Items, bool Reviewed);
+public record Publish(int BaseVersion, ItemInput[] Items, bool Reviewed, bool StartNext = false);
 public record ReturnRequest(int Version, string Reason);
 public record Choice(int Version, Guid[] SelectedIds);
 public record Line(Guid Id, string Label, string Kind, int FeeTwd);
 public record Quote(string[] Included, string[] Excluded, int FeeTwd, int RoundsUsed, int RoundsAfter, bool CanConfirm);
 public record Confirmation(Guid[] SelectedIds, Quote Quote, DateTimeOffset At);
-public record Sheet(int Version, Line[] Items, string Status = "pending", string? Reason = null, Confirmation? Record = null);
+// Version is a project-wide concurrency token. Only the displayed revision restarts at 1.
+public record Sheet(int Version, Line[] Items, string Status = "pending", string? Reason = null, Confirmation? Record = null)
+{
+    public int Number { get; init; } = 1;
+    public int Revision { get; init; } = Version;
+}
 public record Project(Guid Id, int RemainingRounds, Sheet? Current)
 {
+    // Legacy projects could have only one confirmation. Its quote seeds the total on read.
+    public long TotalFeeTwd { get; init; } = Current?.Record?.Quote.FeeTwd ?? 0;
+
     public Project Issue(Publish request)
     {
         Guard.Require(request.BaseVersion == (Current?.Version ?? 0), "STALE_VERSION", 409);
-        Guard.Require(Current?.Record is null, "ALREADY_DECIDED", 409);
+        if (request.StartNext)
+            Guard.Require(Current?.Record is not null, "SHEET_NOT_CONFIRMED", 409);
+        else
+            Guard.Require(Current?.Record is null, "ALREADY_DECIDED", 409);
         Guard.Require(request.Reviewed, "REVIEW_REQUIRED");
         Guard.Require(request.Items is { Length: >= 1 and <= 10 }, "INVALID_ITEMS");
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -43,7 +55,13 @@ public record Project(Guid Id, int RemainingRounds, Sheet? Current)
             }, "INVALID_PRICE");
             return new Line(Guid.NewGuid(), x.Label.Trim(), x.Kind, x.FeeTwd);
         }).ToArray();
-        return this with { Current = new Sheet(request.BaseVersion + 1, lines) };
+        Guard.Require(RemainingRounds > 0 || !lines.Any(x => x.Kind == "round"), "NO_ROUNDS", 409);
+        var sheet = new Sheet(request.BaseVersion + 1, lines)
+        {
+            Number = (Current?.Number ?? 1) + (request.StartNext ? 1 : 0),
+            Revision = request.StartNext ? 1 : (Current?.Revision ?? 0) + 1
+        };
+        return this with { Current = sheet };
     }
     Sheet Check(int version)
     {
@@ -86,6 +104,11 @@ public record Project(Guid Id, int RemainingRounds, Sheet? Current)
         var quote = Preview(request);
         Guard.Require(quote.CanConfirm, "EMPTY_SELECTION");
         var receipt = new Confirmation(ids, quote, DateTimeOffset.UtcNow);
-        return this with { RemainingRounds = quote.RoundsAfter, Current = sheet with { Record = receipt, Status = "done" } };
+        return this with
+        {
+            RemainingRounds = quote.RoundsAfter,
+            TotalFeeTwd = TotalFeeTwd + quote.FeeTwd,
+            Current = sheet with { Record = receipt, Status = "done" }
+        };
     }
 }

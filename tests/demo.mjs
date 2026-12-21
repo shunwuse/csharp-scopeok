@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 
-const root = "http://127.0.0.1:5179/api/projects";
+const root = `http://127.0.0.1:${Number(process.env.SCOPEOK_PORT || 5179)}/api/projects`;
 async function request(title, path, key, body, status, code) {
   const headers = { "Content-Type": "application/json" };
   if (key) headers.Authorization = "Bearer " + key;
@@ -55,3 +55,15 @@ const result = await request("設計師讀回最終紀錄", path, designer, unde
 assert.deepEqual(result, saved);
 assert.equal(result.remainingRounds, 0);
 console.log("結果｜已確認，剩餘", result.remainingRounds, "輪，加收", result.current.record.quote.feeTwd, "元");
+
+const later = { ...form, baseVersion: current.version, startNext: true };
+await request("額度用完，拒絕再發方案內修改", path + "/sheets", designer, later, 409, "NO_ROUNDS");
+const follow = await request("限動預算核准，同案另開第 2 張單", path + "/sheets", designer,
+  { ...later, items: items.filter(i => i.kind === "extra") }, 201);
+const order = { version: follow.current.version, selectedIds: [follow.current.items[0].id] };
+const final = await request("客戶加購限動", path + "/confirm", customer, order, 201);
+const records = await request("查詢歷次確認單", path + "/history", designer, undefined, 200);
+assert.deepEqual(records, [final.current, saved.current]);
+assert.equal(final.totalFeeTwd, 800);
+assert.equal(final.remainingRounds, 0);
+console.log("同案共 2 張確認單，累計加收", final.totalFeeTwd, "元，剩餘", final.remainingRounds, "輪");

@@ -54,9 +54,10 @@ app.UseStaticFiles();
 app.UseRouting();
 app.UseRateLimiter();
 var api = app.MapGroup("/api/projects").RequireRateLimiting("api");
-api.MapPost("", () => Results.Json(store.Create(), statusCode: 201));
+api.MapPost("", (CreateProject input) => Results.Json(store.Create(input), statusCode: 201));
 var project = api.MapGroup("/{id:guid}");
 project.MapGet("", (Guid id, HttpRequest req) => store.Access(id, req, null, p => p));
+project.MapGet("/history", (Guid id, HttpRequest req) => store.History(id, req));
 project.MapPost("/suggest", (Guid id, HttpRequest req, Info input) =>
     store.Access(id, req, "designer", p => model.Analyze(input.Message)));
 project.MapPost("/sheets", (Guid id, HttpRequest req, Publish input) =>
