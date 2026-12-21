@@ -12,6 +12,7 @@ const button = (text, cls, action) => {
   return b;
 };
 const money = (n) => "NT$" + n.toLocaleString("en-US");
+const sheetName = (s) => "第 " + s.number + " 張確認單 · v" + s.revision;
 const kinds = {
   review: "待判斷",
   fix: "免費補正",
@@ -36,7 +37,9 @@ const errors = {
   NOT_FOUND: "找不到此單或無權存取。",
   FORBIDDEN: "此身分無法執行操作。",
   BUSY: "資料庫忙碌，請稍後再試。",
-  NO_ROUNDS: "沒有剩餘輪次，請聯絡設計師。",
+  NO_ROUNDS: "修改輪次已用完。請移除方案內修改，或與客戶議價後改列加購。",
+  INVALID_ROUNDS: "請輸入 0～99 的整數輪次。",
+  SHEET_NOT_CONFIRMED: "請先完成上一張確認單。",
   EMPTY_SELECTION: "請至少選擇一項。",
 };
 let keys,
@@ -101,6 +104,7 @@ async function act(fn) {
 function modal(title, text, label, fn, comment = false) {
   $("dialogTitle").textContent = title;
   $("description").textContent = text;
+  $("roundsField").hidden = true;
   $("comment").hidden = !comment;
   $("comment").value = "";
   $("proceed").disabled = comment;
@@ -124,7 +128,7 @@ function editCopy() {
     })) || []
   );
 }
-async function init(fresh = false) {
+async function init(fresh = false, rounds = 1) {
   const fragment = location.hash.slice(1);
   if (fragment) {
     history.replaceState(null, "", location.pathname);
@@ -137,7 +141,7 @@ async function init(fresh = false) {
       ? null
       : JSON.parse(sessionStorage.getItem("scopeok") || "null");
   if (!keys) {
-    const res = await request("", {}, null);
+    const res = await request("", fresh ? { rounds } : {}, null);
     keys = {
       id: res.project.id,
       designer: res.designer,
@@ -159,29 +163,39 @@ async function init(fresh = false) {
   $("reset").hidden = !keys.designer;
   render();
 }
-$("reset").onclick = () =>
+$("reset").onclick = () => {
+  const rounds = $("rounds");
+  rounds.value = "1";
   modal(
     "另開展示專案？",
-    "目前的確認單仍保存在本機。此分頁會切換到新專案，未送出的編輯將清除。",
+    "這會切換到另一個專案，未送出的編輯將清除。原案後續需求請用「建立下一張確認單」。",
     "建立新範例",
-    () => init(true),
+    () => init(true, rounds.valueAsNumber),
   );
+  $("roundsField").hidden = false;
+  rounds.oninput = () => ($("proceed").disabled = !rounds.validity.valid);
+};
 for (const who of ["designer", "customer"])
   $(who).onclick = () =>
     act(async () => {
       const refreshed = await request("/" + project.id, undefined, who);
-      if (refreshed.current?.version !== project.current?.version) {
+      if (
+        refreshed.current?.version !== project.current?.version ||
+        refreshed.current?.status !== project.current?.status
+      ) {
         draft = [];
         message = "";
         selected.clear();
       }
       project = refreshed;
+      if (project.current?.status === "returned" && !draft.length)
+        draft = editCopy();
       role = who;
       render();
     });
-function summary(q) {
+function summary(q, sheet = project.current) {
   return [
-    "日和食堂・春季菜單｜第 2 稿｜確認單 v" + project.current.version,
+    "日和食堂・春季菜單｜" + sheetName(sheet),
     "本次執行　" + q.included.join("、"),
     "本次不做　" + (q.excluded.join("、") || "無"),
     "追加費用　" + money(q.feeTwd),
@@ -205,6 +219,51 @@ function copyButton(title, value) {
   });
   return b;
 }
+$("timeline").onclick = () =>
+  act(async () => {
+    const sheets = await api("/history");
+    const entries = $("entries");
+    entries.replaceChildren();
+    const status = {
+      done: "已確認",
+      returned: "已退回",
+      superseded: "已改版",
+      pending: "待確認",
+    };
+    for (const s of sheets) {
+      const row = el("details", "entry");
+      const q = s.record?.quote;
+      const heading = el("summary", "", sheetName(s) + "　" + status[s.status]);
+      if (q) heading.append(el("strong", "", money(q.feeTwd)));
+      row.append(heading);
+      for (const item of s.items) {
+        const included =
+          item.kind === "fix" || s.record?.selectedIds.includes(item.id);
+        const state = q ? (included ? "執行" : "不做") + " · " : "";
+        const price =
+          item.kind === "extra" ? money(item.feeTwd) : kinds[item.kind];
+        row.append(el("p", "", state + item.label + "　" + price));
+      }
+      if (s.reason) row.append(el("p", "notice info", "退回原因　" + s.reason));
+      if (q) {
+        row.append(
+          el(
+            "small",
+            "",
+            new Date(s.record.at).toLocaleString("zh-TW") +
+              "　使用 " +
+              q.roundsUsed +
+              " 輪，剩餘 " +
+              q.roundsAfter +
+              " 輪",
+          ),
+          copyButton("複製確認摘要", summary(q, s)),
+        );
+      }
+      entries.append(row);
+    }
+    $("records").showModal();
+  });
 function share() {
   const sheet = project.current,
     link = location.origin + "/#" + project.id + "." + keys.customer;
@@ -222,7 +281,7 @@ function share() {
     })
     .filter(Boolean);
   const reply = [
-    "日和食堂｜菜單第 2 稿・確認單 v" + sheet.version,
+    "日和食堂・春季菜單｜" + sheetName(sheet),
     ...lines,
     "請勾選這次要做的項目，核對追加金額和剩餘次數後再確認。有疑問可以直接退回討論。",
   ].join("\n");
@@ -256,6 +315,12 @@ function share() {
 }
 function designer() {
   const s = project.current;
+  const startNext = !!s?.record;
+  const outOfRounds = project.remainingRounds === 0;
+  const target = {
+    number: startNext ? s.number + 1 : (s?.number ?? 1),
+    revision: startNext ? 1 : (s?.revision ?? 0) + 1,
+  };
   const top = el("div", "source"),
     rail = el("div", "rail");
   if (s?.reason) top.append(el("div", "info notice", "客戶退回　" + s.reason));
@@ -287,7 +352,8 @@ function designer() {
   });
   actions.append(
     button("載入範例", "", () => {
-      txt.value = message = example;
+      txt.value = message =
+        startNext || outOfRounds ? "再出一張 IG 限動版" : example;
       approve.checked = false;
     }),
     suggest,
@@ -319,6 +385,8 @@ function designer() {
   function update() {
     approve.checked = false;
     warn.textContent = "";
+    if (outOfRounds && draft.some((x) => x.kind === "round"))
+      warn.textContent = errors.NO_ROUNDS;
     stats.replaceChildren();
     for (const [name, value] of [
       [
@@ -354,6 +422,7 @@ function designer() {
     name.maxLength = 60;
     for (const [v, desc] of Object.entries(kinds))
       kind.add(new Option(desc, v));
+    if (outOfRounds) kind.querySelector('[value="round"]').disabled = true;
     kind.value = item.kind;
     price.type = "number";
     price.min = 1;
@@ -404,12 +473,14 @@ function designer() {
   add.disabled = draft.length >= 10;
   rail.append(add);
   aside.append(
-    el("h2", "", "發出確認單 v" + ((s?.version || 0) + 1)),
+    el("h2", "", sheetName(target)),
     stats,
     el(
       "div",
       "info",
-      "本機 AI 僅建議分類。加購由你定價，客戶勾選後才列入費用。",
+      outOfRounds
+        ? "方案輪次已用完，仍可免費補正或另行報價。"
+        : "本機 AI 僅建議分類。加購由你定價，客戶勾選後才列入費用。",
     ),
     check,
     warn,
@@ -424,6 +495,10 @@ function designer() {
       new Set(draft.map((x) => x.label.trim())).size !== draft.length
     ) {
       warn.textContent = errors.INVALID_ITEMS;
+      return;
+    }
+    if (outOfRounds && draft.some((x) => x.kind === "round")) {
+      warn.textContent = errors.NO_ROUNDS;
       return;
     }
     if (draft.some((x) => x.kind === "review")) {
@@ -447,6 +522,7 @@ function designer() {
     act(async () => {
       project = await api("/sheets", {
         baseVersion: s?.version || 0,
+        startNext,
         reviewed: true,
         items: draft.map(({ label, kind, feeTwd }) => ({
           label: label.trim(),
@@ -464,6 +540,8 @@ function designer() {
   aside.append(publish);
   if (s?.status === "pending")
     aside.append(button("返回已發出的版本", "link", () => render()));
+  if (startNext)
+    aside.append(button("返回上一張確認結果", "link", () => render()));
   update();
 }
 const toggleBar = () => {
@@ -480,8 +558,7 @@ function receipt(q, choice) {
     '<div class="split"><h2></h2><span class="serial"></span></div><div aria-live="polite"><div class="details"><div>執行項目<b></b></div><div>本次使用<b></b></div><div>確認後剩餘<b></b></div></div><div class="price"><b>追加費用</b><span class="total"></span></div><div class="info"></div></div>';
   const done = !!project.current.record;
   aside.querySelector("h2").textContent = done ? "確認結果" : "本次試算";
-  aside.querySelector(".serial").textContent =
-    "SO-002 / v" + project.current.version;
+  aside.querySelector(".serial").textContent = sheetName(project.current);
   const fields = aside.querySelectorAll(".details b");
   fields[0].textContent =
     q.included.length + " / " + project.current.items.length + " 項";
@@ -495,10 +572,26 @@ function receipt(q, choice) {
     : !q.canConfirm
       ? "至少選擇一項，或退回討論。"
       : q.roundsUsed
-        ? "將使用最後一輪修改。確認前都能調整。"
-        : "這次保留最後一輪修改。";
+        ? "本次合計使用一輪修改，確認前都能調整。"
+        : "本次不扣修改輪次。";
   if (done) {
     aside.append(copyButton("複製確認摘要", summary(q)));
+    if (role === "designer") {
+      aside.append(
+        button("建立下一張確認單", "primary", () => {
+          draft = [];
+          message = "";
+          selected.clear();
+          render(true);
+          window.scrollTo(0, 0);
+          $("message").focus({ preventScroll: true });
+        }),
+      );
+    } else if (keys.designer) {
+      aside.append(button("切回設計師", "link", () => $("designer").click()));
+    } else {
+      aside.append(button("查看最新進度", "link", () => location.reload()));
+    }
     return;
   }
   const confirm = button(
@@ -610,31 +703,43 @@ function render(edit = false) {
   requestAnimationFrame(toggleBar);
   alertUser("");
   const s = project.current,
-    done = !!s?.record,
     staff = role === "designer",
-    editing = staff && !done && (edit || s?.status !== "pending");
+    editing = staff && (edit || !s || s.status === "returned"),
+    done = !!s?.record && !editing;
   content.replaceChildren();
   aside.replaceChildren();
+  if (project.totalFeeTwd === undefined) {
+    alertUser("目前仍在執行舊版服務。請重新啟動 .NET 專案，再重新載入此頁。");
+    return;
+  }
+  $("timeline").hidden = !s;
   for (const who of ["customer", "designer"])
     $(who).setAttribute("aria-pressed", role === who);
   $("state").className = done ? "state done" : "state";
   $("state").textContent = done
     ? "已確認"
     : editing
-      ? s
-        ? "編輯新版"
-        : "草稿"
+      ? s?.record
+        ? "新單草稿"
+        : s
+          ? "編輯新版"
+          : "草稿"
       : s?.status === "returned"
         ? "已退回"
         : s
           ? "待確認"
           : "未發出";
   $("sub").textContent =
-    "第 2 稿　·　" +
-    (s ? "確認單 v" + s.version : "尚未發出") +
+    (editing && s?.record
+      ? "第 " + (s.number + 1) + " 張草稿"
+      : s
+        ? sheetName(s)
+        : "尚未發出") +
     "　·　剩餘 " +
     project.remainingRounds +
-    " 輪修改";
+    " 輪修改" +
+    "　·　累計加購 " +
+    money(project.totalFeeTwd);
   $("title").textContent = done
     ? "本次修改已確認"
     : editing

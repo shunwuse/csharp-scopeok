@@ -673,3 +673,64 @@ button:disabled {
     font-size: 13px;
   }
 }
+#roundsField {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+#rounds {
+  width: 90px;
+}
+#timeline {
+  padding: 4px 0;
+  margin-top: 5px;
+  font-size: 14px;
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#records {
+  width: min(560px, 94vw);
+  max-height: 82dvh;
+  padding-top: 0;
+}
+#records .split {
+  position: sticky;
+  top: 0;
+  background: white;
+  padding: 12px 0 6px;
+}
+#records .link {
+  margin: 0;
+}
+.entry {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.entry summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.entry summary strong {
+  color: var(--green);
+  display: inline-block;
+  margin-left: 14px;
+}
+.entry p {
+  font-size: 14px;
+  margin: 8px 0;
+}
+.entry small {
+  display: block;
+}
+@media (max-width: 560px) {
+  #records {
+    padding: 0 16px 16px;
+  }
+  .entry summary strong {
+    display: block;
+    margin-left: 18px;
+  }
+}

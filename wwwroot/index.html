@@ -37,6 +37,7 @@
         <div class="eyebrow">青果設計　／　改稿確認單</div>
         <h1>日和食堂・春季菜單</h1>
         <p id="sub"></p>
+        <button id="timeline" hidden>歷次確認單</button>
       </div>
       <span class="state" id="state"></span>
     </div>
@@ -110,6 +111,9 @@
   <dialog id="dialog" aria-labelledby="dialogTitle">
     <h2 id="dialogTitle"></h2>
     <p id="description"></p>
+    <label id="roundsField" hidden>方案包含的修改輪次
+      <input id="rounds" type="number" min="0" max="99" value="1" required />
+    </label>
     <textarea
       id="comment"
       maxlength="200"
@@ -119,6 +123,13 @@
     ></textarea
     ><button class="primary" id="proceed"></button
     ><button class="link" id="cancel">返回</button>
+  </dialog>
+  <dialog id="records" aria-labelledby="recordsTitle">
+    <div class="split">
+      <h2 id="recordsTitle">歷次確認單</h2>
+      <form method="dialog"><button class="link">關閉</button></form>
+    </div>
+    <div id="entries"></div>
   </dialog>
   <script src="/app.js"></script>
 </html>
