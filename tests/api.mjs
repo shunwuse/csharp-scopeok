@@ -160,7 +160,8 @@ await multi.d("/sheets", form, 201);
 await multi.d("/sheets", { ...next, baseVersion: 1 }, 409);
 await multi.c("/return", { version: 1, reason: "請改價" }, 200);
 await multi.d("/sheets", { ...next, baseVersion: 1 }, 409);
-const first = (await multi.d("/sheets", { ...form, baseVersion: 1 }, 201)).json.current;
+const first = (await multi.d("/sheets", { ...form, baseVersion: 1 }, 201)).json
+  .current;
 assert.deepEqual([first.number, first.revision, first.version], [1, 2, 2]);
 const fixOnly = { version: 2, selectedIds: [] };
 const firstDone = (await multi.c("/confirm", fixOnly, 201)).json;
@@ -168,25 +169,41 @@ assert.equal(firstDone.remainingRounds, 2);
 const openSecond = { ...next, baseVersion: 2 };
 await multi.c("/sheets", openSecond, 403);
 const opened = await Promise.all([
-  multi.d("/sheets", openSecond), multi.d("/sheets", openSecond),
+  multi.d("/sheets", openSecond),
+  multi.d("/sheets", openSecond),
 ]);
-assert.deepEqual(opened.map(x => x.status).sort(), [201, 409]);
+assert.deepEqual(opened.map((x) => x.status).sort(), [201, 409]);
 const second = (await read()).current;
 assert.deepEqual([second.number, second.revision, second.version], [2, 1, 3]);
 await multi.c("/confirm", fixOnly, 409);
-await multi.c("/return", {version: 2, reason: "已過期"}, 409);
-await multi.c("/preview", {version: 3, selectedIds: [first.items[1].id]}, 400);
-const revised = (await multi.d("/sheets", { ...form, baseVersion: 3 }, 201)).json.current;
-assert.deepEqual([revised.number, revised.revision, revised.version], [2, 2, 4]);
-const both = { version: 4, selectedIds: revised.items.slice(1).map(x => x.id) };
+await multi.c("/return", { version: 2, reason: "已過期" }, 409);
+await multi.c(
+  "/preview",
+  { version: 3, selectedIds: [first.items[1].id] },
+  400,
+);
+const revised = (await multi.d("/sheets", { ...form, baseVersion: 3 }, 201))
+  .json.current;
+assert.deepEqual(
+  [revised.number, revised.revision, revised.version],
+  [2, 2, 4],
+);
+const both = {
+  version: 4,
+  selectedIds: revised.items.slice(1).map((x) => x.id),
+};
 await multi.c("/preview", both, 200);
 assert.equal((await read()).totalFeeTwd, 0);
-const confirmed = await Promise.all([multi.c("/confirm", both), multi.c("/confirm", both)]);
-assert.deepEqual(confirmed.map(x => x.status).sort(), [200, 201]);
+const confirmed = await Promise.all([
+  multi.c("/confirm", both),
+  multi.c("/confirm", both),
+]);
+assert.deepEqual(confirmed.map((x) => x.status).sort(), [200, 201]);
 assert.deepEqual(confirmed[0].json, confirmed[1].json);
 assert.equal(confirmed[0].json.totalFeeTwd, 800);
 assert.equal(confirmed[0].json.remainingRounds, 1);
-const third = (await multi.d("/sheets", { ...next, baseVersion: 4 }, 201)).json.current;
+const third = (await multi.d("/sheets", { ...next, baseVersion: 4 }, 201)).json
+  .current;
 const lastRound = { version: 5, selectedIds: [third.items[1].id] };
 const thirdDone = (await multi.c("/confirm", lastRound, 201)).json;
 assert.equal(thirdDone.remainingRounds, 0);
@@ -194,9 +211,17 @@ assert.equal(thirdDone.totalFeeTwd, 800);
 const out = await multi.d("/sheets", { ...next, baseVersion: 5 }, 409);
 assert.equal(out.json.code, "NO_ROUNDS");
 assert.deepEqual(await read(), thirdDone);
-const fourth = (await multi.d("/sheets", {
-  ...next, baseVersion: 5, items: [lines[0], { ...lines[3], feeTwd: 600 }],
-}, 201)).json.current;
+const fourth = (
+  await multi.d(
+    "/sheets",
+    {
+      ...next,
+      baseVersion: 5,
+      items: [lines[0], { ...lines[3], feeTwd: 600 }],
+    },
+    201,
+  )
+).json.current;
 const buy = { version: 6, selectedIds: [fourth.items[1].id] };
 const last = (await multi.c("/confirm", buy, 201)).json;
 assert.equal(last.remainingRounds, 0);
@@ -204,9 +229,32 @@ assert.equal(last.totalFeeTwd, 1400);
 assert.deepEqual((await multi.c("/confirm", buy, 200)).json, last);
 const records = await history(multi.c);
 assert.deepEqual(records, await history(multi.d));
-assert.deepEqual(records.map(x => x.status), ["done","done","done","superseded","done","returned"]);
+assert.deepEqual(
+  records.map((x) => x.status),
+  ["done", "done", "done", "superseded", "done", "returned"],
+);
 assert.deepEqual(records[4], firstDone.current);
 assert.deepEqual(records[2], confirmed[0].json.current);
 assert.equal(records[5].reason, "請改價");
 assert.equal(records[0].record.quote.feeTwd, 600);
-console.log("PASS 4 sheets, revisions, immutable history, concurrent issuance, zero rounds and totals");
+console.log(
+  "PASS 4 sheets, revisions, immutable history, concurrent issuance, zero rounds and totals",
+);
+
+const zero = await start({ rounds: 0 });
+await zero.d("/sheets", form, 409);
+const free = { ...form, items: [lines[0]] };
+await zero.d("/sheets", free, 201);
+const freeOnly = { version: 1, selectedIds: [] };
+await zero.c("/confirm", freeOnly, 201);
+await zero.d("/sheets", { ...free, startNext: true, baseVersion: 1 }, 201);
+// Even an empty selection from a previous fix-only sheet cannot confirm the next one.
+await zero.c("/confirm", freeOnly, 409);
+const correction = (await zero.c("/confirm", { ...freeOnly, version: 2 }, 201))
+  .json;
+assert.equal(correction.remainingRounds, 0);
+assert.equal(correction.totalFeeTwd, 0);
+assert.equal((await history(zero.d)).length, 2);
+console.log(
+  "PASS zero-round projects accept consecutive free corrections only with a fresh version",
+);
